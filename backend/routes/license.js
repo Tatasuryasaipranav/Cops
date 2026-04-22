@@ -1,0 +1,7 @@
+'use strict';
+const router=require('express').Router(),db=require('../config/db');
+const {requireAuth,requireRole,respond,clean,intVal}=require('../middlewares/auth');
+router.get('/list',requireAuth,async(req,res,next)=>{try{const[rows]=await db.query(`SELECT la.*,u.name AS applicant_name,u.email,u2.name AS reviewed_by_name FROM license_applications la LEFT JOIN users u ON la.citizen_id=u.id LEFT JOIN users u2 ON la.reviewed_by=u2.id ORDER BY la.applied_at DESC LIMIT 100`);return respond(res,{success:true,data:rows});}catch(err){next(err);}});
+router.post('/apply',requireAuth,async(req,res,next)=>{try{const{license_type,details}=req.body;if(!license_type)return respond(res,{success:false,error:'license_type required'},400);const[r]=await db.query('INSERT INTO license_applications (citizen_id,license_type,details) VALUES (?,?,?)',[req.user.userId,clean(license_type),clean(details)]);return respond(res,{success:true,app_id:r.insertId});}catch(err){next(err);}});
+router.post('/approve',requireAuth,requireRole(['admin','sho','officer']),async(req,res,next)=>{try{const{app_id,action,remarks}=req.body;if(!['approve','reject'].includes(action))return respond(res,{success:false,error:'action must be approve or reject'},400);const status=action==='approve'?'approved':'rejected';await db.query('UPDATE license_applications SET status=?,reviewed_by=?,remarks=?,reviewed_at=NOW() WHERE app_id=?',[status,req.user.userId,clean(remarks),intVal(app_id)]);return respond(res,{success:true,message:`License ${status}`});}catch(err){next(err);}});
+module.exports=router;

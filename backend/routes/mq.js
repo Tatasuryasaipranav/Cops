@@ -1,0 +1,7 @@
+'use strict';
+const router=require('express').Router(),db=require('../config/db');
+const {requireAuth,requireRole,respond,clean,intVal}=require('../middlewares/auth');
+router.get('/list',requireAuth,async(req,res,next)=>{try{const[rows]=await db.query(`SELECT mq.*,s.name AS to_state FROM mq_messages mq LEFT JOIN states s ON mq.target_state_id=s.state_id ORDER BY mq.sent_at DESC LIMIT 50`);return respond(res,{success:true,data:rows});}catch(err){next(err);}});
+router.post('/send',requireAuth,requireRole(['admin','sho']),async(req,res,next)=>{try{const{to_state_id,subject,payload,fir_id}=req.body;if(!to_state_id||!subject||!payload)return respond(res,{success:false,error:'to_state_id,subject,payload required'},400);const[r]=await db.query(`INSERT INTO mq_messages (target_state_id,fir_id,payload_xml,status,sent_by) VALUES (?,?,?,'queued',?)`,[intVal(to_state_id),intVal(fir_id)||null,`Subject: ${clean(subject)}\n\n${clean(payload)}`,req.user.userId]);return respond(res,{success:true,message_id:r.insertId});}catch(err){next(err);}});
+router.get('/receive',requireAuth,async(req,res,next)=>{try{const[rows]=await db.query("SELECT * FROM mq_messages WHERE status='queued' ORDER BY sent_at ASC LIMIT 10");for(const m of rows)await db.query("UPDATE mq_messages SET status='delivered',delivered_at=NOW() WHERE msg_id=?",[m.msg_id]);return respond(res,{success:true,processed:rows.length,messages:rows});}catch(err){next(err);}});
+module.exports=router;
